@@ -28,6 +28,24 @@ const stripEmptyRequestBody = (req, res, next) => {
   next();
 };
 
+const fixHeadersAfterInflatedBody = (req, res, next) => {
+  if (!Buffer.isBuffer(req.body)) {
+    return next();
+  }
+  const encoding = req.headers['content-encoding'];
+  if (typeof encoding !== 'string') {
+    return next();
+  }
+  const normalized = encoding.toLowerCase().trim();
+  if (normalized !== 'gzip' && normalized !== 'deflate') {
+    return next();
+  }
+  delete req.headers['content-encoding'];
+  delete req.headers['transfer-encoding'];
+  req.headers['content-length'] = String(req.body.length);
+  next();
+};
+
 export const webserver = (config, altPort: number) => {
   let { httpsKey = null, httpsCert = null, port = 7341 } = config; // eslint-disable-line prefer-const
   const isHttp = !httpsKey && !httpsCert; // no https if there's no certs
@@ -46,6 +64,7 @@ export const webserver = (config, altPort: number) => {
       limit: '10mb',
     }),
   );
+  app.use(fixHeadersAfterInflatedBody);
   app.use(stripEmptyRequestBody);
   app.use((err, req, res, next) => {
     if (err) {
