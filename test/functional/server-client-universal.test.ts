@@ -1,4 +1,5 @@
 import path from 'path';
+import zlib from 'zlib';
 import { axiosClient } from '../setup/axios-client';
 import { BrokerClient, closeBrokerClient } from '../setup/broker-client';
 import {
@@ -147,5 +148,52 @@ describe('proxy requests originating from behind the broker server', () => {
       expect.any(Object),
       'Error: Request does not contain the x-snyk-broker-type header.',
     );
+  });
+
+  const syntheticGitUploadPackBody = (): Buffer => {
+    let text = '';
+    for (let i = 0; i < 60; i++) {
+      const hex = String(i).padStart(40, '0');
+      text += `0032want ${hex}\n`;
+    }
+    text += '0000';
+    return Buffer.from(text, 'ascii');
+  };
+
+  it('successfully broker gzip git-upload-pack body via stream response (universal)', async () => {
+    const body = syntheticGitUploadPackBody();
+    const compressed = zlib.gzipSync(body);
+    const response = await axiosClient.post(
+      `http://localhost:${bs.port}/broker/${process.env.BROKER_TOKEN_1}/echo-body`,
+      compressed,
+      {
+        headers: {
+          'content-type': 'application/x-git-upload-pack-request',
+          'content-encoding': 'gzip',
+        },
+        transformResponse: (r) => r,
+      },
+    );
+    expect(response.status).toEqual(200);
+    expect(Buffer.from(response.data)).toEqual(body);
+  });
+
+  it('successfully broker gzip git-upload-pack body with WS response (universal)', async () => {
+    const body = syntheticGitUploadPackBody();
+    const compressed = zlib.gzipSync(body);
+    const response = await axiosClient.post(
+      `http://localhost:${bs.port}/broker/${process.env.BROKER_TOKEN_1}/echo-body`,
+      compressed,
+      {
+        headers: {
+          'content-type': 'application/x-git-upload-pack-request',
+          'content-encoding': 'gzip',
+          'x-broker-ws-response': 'whatever',
+        },
+        transformResponse: (r) => r,
+      },
+    );
+    expect(response.status).toEqual(200);
+    expect(Buffer.from(response.data)).toEqual(body);
   });
 });

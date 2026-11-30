@@ -1,5 +1,6 @@
 const PORT = 9999;
 process.env.BROKER_SERVER_URL = `http://localhost:${PORT}`;
+import zlib from 'zlib';
 import path from 'path';
 import { axiosClient } from '../setup/axios-client';
 import {
@@ -71,6 +72,26 @@ describe('proxy requests originating from behind the broker client', () => {
     expect(response.data).toStrictEqual('Received webhook via websocket');
   });
 
+  it('successfully broker gzip webhook via tunnel', async () => {
+    const jsonBody = Buffer.from(
+      JSON.stringify({ some: { example: 'x'.repeat(1500) } }),
+    );
+    const compressed = zlib.gzipSync(jsonBody);
+    const response = await axiosClient.post(
+      `http://localhost:${bc.port}/webhook/github/12345678-1234-1234-1234-123456789abc`,
+      compressed,
+      {
+        headers: {
+          'content-type': 'application/json',
+          'content-encoding': 'gzip',
+        },
+      },
+    );
+
+    expect(response.status).toEqual(200);
+    expect(response.data).toStrictEqual('Received webhook via websocket');
+  });
+
   it('echoes snyk-request-id on responses even when the caller omits it', async () => {
     const response = await axiosClient.post(
       `http://localhost:${bc.port}/webhook/github/12345678-1234-1234-1234-123456789abc`,
@@ -91,6 +112,28 @@ describe('proxy requests originating from behind the broker client', () => {
 
     expect(response.status).toEqual(200);
     expect(response.headers['snyk-request-id']).toEqual(supplied);
+  });
+
+  it('successfully broker gzip webhook via API', async () => {
+    await closeBrokerServer(bs);
+
+    const jsonBody = Buffer.from(
+      JSON.stringify({ some: { example: 'x'.repeat(1500) } }),
+    );
+    const compressed = zlib.gzipSync(jsonBody);
+    const response = await axiosClient.post(
+      `http://localhost:${bc.port}/webhook/github/12345678-1234-1234-1234-000000000000`,
+      compressed,
+      {
+        headers: {
+          'content-type': 'application/json',
+          'content-encoding': 'gzip',
+        },
+      },
+    );
+
+    expect(response.status).toEqual(200);
+    expect(response.data).toStrictEqual('Received webhook via API');
   });
 
   it('successfully broker Webhook call via API', async () => {

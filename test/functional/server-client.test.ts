@@ -1,4 +1,6 @@
 import path from 'path';
+import zlib from 'zlib';
+import { Readable } from 'node:stream';
 import version from '../../lib/hybrid-sdk/common/utils/version';
 import { axiosClient } from '../setup/axios-client';
 import {
@@ -164,6 +166,121 @@ describe('proxy requests originating from behind the broker server', () => {
     expect(response.status).toEqual(200);
     expect(Buffer.from(response.data)).toEqual(body);
     expect(response.headers['x-broker-ws-response']).not.toBeNull();
+  });
+
+  const syntheticGitUploadPackBody = (): Buffer => {
+    let text = '';
+    for (let i = 0; i < 60; i++) {
+      const hex = String(i).padStart(40, '0');
+      text += `0032want ${hex}\n`;
+    }
+    text += '0000';
+    return Buffer.from(text, 'ascii');
+  };
+
+  const postCompressedEchoBody = async (options: {
+    encoding: 'gzip' | 'deflate' | 'identity';
+    wsResponse: boolean;
+    chunked: boolean;
+  }) => {
+    const body = syntheticGitUploadPackBody();
+    const headers: Record<string, string> = {
+      'content-type': 'application/x-git-upload-pack-request',
+    };
+    if (options.wsResponse) {
+      headers['x-broker-ws-response'] = 'whatever';
+    }
+    let payload: Buffer | Readable = body;
+    if (options.encoding !== 'identity') {
+      const compressed =
+        options.encoding === 'gzip'
+          ? zlib.gzipSync(body)
+          : zlib.deflateSync(body);
+      headers['content-encoding'] = options.encoding;
+      if (options.chunked) {
+        const mid = Math.floor(compressed.length / 2);
+        payload = Readable.from([
+          compressed.subarray(0, mid),
+          compressed.subarray(mid),
+        ]);
+      } else {
+        payload = compressed;
+      }
+    }
+    return axiosClient.post(
+      `http://localhost:${bs.port}/broker/${brokerToken}/echo-body`,
+      payload,
+      {
+        headers,
+        transformResponse: (r) => r,
+      },
+    );
+  };
+
+  it('successfully broker gzip git-upload-pack body via stream response', async () => {
+    const body = syntheticGitUploadPackBody();
+    const response = await postCompressedEchoBody({
+      encoding: 'gzip',
+      wsResponse: false,
+      chunked: false,
+    });
+    expect(response.status).toEqual(200);
+    expect(Buffer.from(response.data)).toEqual(body);
+  });
+
+  it('successfully broker gzip git-upload-pack body with WS response', async () => {
+    const body = syntheticGitUploadPackBody();
+    const response = await postCompressedEchoBody({
+      encoding: 'gzip',
+      wsResponse: true,
+      chunked: false,
+    });
+    expect(response.status).toEqual(200);
+    expect(Buffer.from(response.data)).toEqual(body);
+  });
+
+  it('successfully broker deflate git-upload-pack body via stream response', async () => {
+    const body = syntheticGitUploadPackBody();
+    const response = await postCompressedEchoBody({
+      encoding: 'deflate',
+      wsResponse: false,
+      chunked: false,
+    });
+    expect(response.status).toEqual(200);
+    expect(Buffer.from(response.data)).toEqual(body);
+  });
+
+  it('successfully broker deflate git-upload-pack body with WS response', async () => {
+    const body = syntheticGitUploadPackBody();
+    const response = await postCompressedEchoBody({
+      encoding: 'deflate',
+      wsResponse: true,
+      chunked: false,
+    });
+    expect(response.status).toEqual(200);
+    expect(Buffer.from(response.data)).toEqual(body);
+  });
+
+  it('successfully broker chunked gzip git-upload-pack body via stream response', async () => {
+    const body = syntheticGitUploadPackBody();
+    const response = await postCompressedEchoBody({
+      encoding: 'gzip',
+      wsResponse: false,
+      chunked: true,
+    });
+    expect(response.status).toEqual(200);
+    expect(Buffer.from(response.data)).toEqual(body);
+  });
+
+  it('successfully broker identity git-upload-pack body control via stream response', async () => {
+    const body = syntheticGitUploadPackBody();
+    const response = await postCompressedEchoBody({
+      encoding: 'identity',
+      wsResponse: false,
+      chunked: false,
+    });
+    expect(response.status).toEqual(200);
+    expect(Buffer.from(response.data)).toEqual(body);
   });
 
   it('successfully broker POST with unicode body and header values', async () => {
