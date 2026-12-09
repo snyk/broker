@@ -92,7 +92,7 @@
     "clarify": "^2.0.0",
     "dotenv": "17.3.1",
     "ejson": "^2.2.0",
-    "engine.io": "^6.6.11",
+    "engine.io": "^6.6.13",
     "engine.io-client": "^5.2.0",
     "express": "4.22.3",
     "express-prom-bundle": "^5.1.5",
@@ -155,15 +155,15 @@
     "form-data": "4.0.6",
     "qs": "$qs",
     "joi": "^17.13.9",
-    "ws": "8.21.1",
+    "ws": "8.23.0",
     "setheader": "1.0.2",
     "@grpc/grpc-js": "^1.14.6",
     "@opentelemetry/core": "2.8.0",
     "engine.io": {
-      "ws": "8.21.1"
+      "ws": "8.23.0"
     },
     "engine.io-client": {
-      "ws": "8.21.1"
+      "ws": "8.23.0"
     },
     "@grpc/proto-loader": {
       "protobufjs": "^7.6.5"
