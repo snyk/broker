@@ -42,6 +42,40 @@ ignore:
         reason: No fix for rhel-ubi8 available yet
         expires: 2026-11-08T00:00:00.000Z
         created: 2026-10-19T00:00:00.000Z
+  SNYK-RHEL8-GNUPG2-22302833:
+    - '*':
+        reason: No fix for rhel-ubi8 available yet; https://security.snyk.io/vuln/SNYK-RHEL8-GNUPG2-22302833
+        expires: 2027-01-20T00:00:00.000Z
+        created: 2026-12-21T00:00:00.000Z
+  SNYK-JS-AXIOS-24427179:
+    - 'axios@1.22.0':
+        reason: No upstream fix as of 2026-12-21; https://security.snyk.io/vuln/SNYK-JS-AXIOS-24427179
+        expires: 2027-01-20T00:00:00.000Z
+        created: 2026-12-21T00:00:00.000Z
+  SNYK-JS-GLOB-23745862:
+    - 'bunyan@1.8.15 > mv@2.1.1 > rimraf@2.4.5 > glob@6.0.4':
+        reason: Only consumer is bunyan optional dependency mv@2 > rimraf@2; latest bunyan 2.0.5 still depends on mv ~2, no compatible upstream fix as of 2026-12-21; https://security.snyk.io/vuln/SNYK-JS-GLOB-23745862
+        expires: 2027-01-20T00:00:00.000Z
+        created: 2026-12-21T00:00:00.000Z
+  SNYK-JS-INFLIGHT-6095116:
+    - 'bunyan@1.8.15 > mv@2.1.1 > rimraf@2.4.5 > glob@6.0.4 > inflight@1.0.6':
+        reason: No upstream fix as of 2026-12-21; https://security.snyk.io/vuln/SNYK-JS-INFLIGHT-6095116
+        expires: 2027-01-20T00:00:00.000Z
+        created: 2026-12-21T00:00:00.000Z
+  SNYK-JS-MINIMATCH-22111072:
+    - 'bunyan@1.8.15 > mv@2.1.1 > rimraf@2.4.5 > glob@6.0.4 > minimatch@3.1.5':
+        reason: Only consumer is bunyan optional dependency mv@2 > rimraf@2; latest bunyan 2.0.5 still depends on mv ~2, no compatible upstream fix as of 2026-12-21; https://security.snyk.io/vuln/SNYK-JS-MINIMATCH-22111072
+        expires: 2027-01-20T00:00:00.000Z
+        created: 2026-12-21T00:00:00.000Z
+  SNYK-JS-PROTOBUFJS-23786811:
+    - '@opentelemetry/exporter-metrics-otlp-grpc@0.220.0 > @grpc/grpc-js@1.14.7 > @grpc/proto-loader@0.8.1 > protobufjs@7.6.6':
+        reason: No upstream fix as of 2026-12-21; https://security.snyk.io/vuln/SNYK-JS-PROTOBUFJS-23786811
+        expires: 2027-01-20T00:00:00.000Z
+        created: 2026-12-21T00:00:00.000Z
+    - '@opentelemetry/exporter-metrics-otlp-grpc@0.220.0 > @opentelemetry/otlp-grpc-exporter-base@0.220.0 > @grpc/grpc-js@1.14.7 > @grpc/proto-loader@0.8.1 > protobufjs@7.6.6':
+        reason: No upstream fix as of 2026-12-21; https://security.snyk.io/vuln/SNYK-JS-PROTOBUFJS-23786811
+        expires: 2027-01-20T00:00:00.000Z
+        created: 2026-12-21T00:00:00.000Z
 patch: {}
 exclude:
   global:

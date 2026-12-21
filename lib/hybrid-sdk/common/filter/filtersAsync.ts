@@ -1,4 +1,4 @@
-import minimatch from 'minimatch';
+import { minimatch } from 'minimatch';
 import pathRegexp from 'path-to-regexp';
 import qs from 'qs';
 import path from 'path';
