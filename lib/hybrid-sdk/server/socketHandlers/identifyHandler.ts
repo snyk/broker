@@ -1,7 +1,11 @@
-import { incrementSocketConnectionGauge } from '../../common/utils/metrics';
+import {
+  incrementSocketConnectionGauge,
+  incrementIdentifyTokenMatch,
+} from '../../common/utils/metrics';
 import { log as logger } from '../../../logs/logger';
 import { clientConnected, clientPinged } from '../infra/dispatcher';
-import { getSocketConnections } from '../socket';
+import { getConfig } from '../../common/config/config';
+import { getSocketConnections, findClientToRefreshCreds } from '../socket';
 import { metadataWithoutFilters } from '../utils/socket';
 import { getDesensitizedToken } from '../utils/token';
 import { getForwardWebSocketRequestHandler } from './initHandlers';
@@ -19,6 +23,14 @@ const minimalSupportedBrokerVersion =
   process.env.MINIMAL_SUPPORTED_BROKER_VERSION ?? '4.100.0';
 const minimalRecommendedBrokerVersion =
   process.env.MINIMAL_RECOMMENDED_BROKER_VERSION ?? '4.182.0';
+const identifyMismatchLogLevels = [
+  'trace',
+  'debug',
+  'info',
+  'warn',
+  'error',
+  'fatal',
+] as const;
 const streamingResponse = legacyStreamResponseHandler;
 
 export const initIdentifyHandler = () => {
@@ -62,6 +74,8 @@ export const handleIdentifyOnSocket = (
   socket: ISpark,
   token: string,
 ): LegacyStreamResponseHandler | undefined => {
+  const connectionIdentifier =
+    typeof token === 'string' ? token.toLowerCase() : token;
   // clientData can be a string token coming from older broker clients,
   // OR an object coming from newer clients in the form of { token, metadata }
   if (typeof clientData === 'object') {
@@ -127,6 +141,52 @@ export const handleIdentifyOnSocket = (
     },
     'New client connection identified.',
   );
+  const identifyTokenCheck = getConfig().BROKER_IDENTIFY_TOKEN_CHECK;
+  if (
+    getConfig().BROKER_SERVER_MANDATORY_AUTH_ENABLED &&
+    (identifyTokenCheck === 'shadow' || identifyTokenCheck === 'enforce')
+  ) {
+    const identifierMatches =
+      !!connectionIdentifier && connectionIdentifier === token;
+    incrementIdentifyTokenMatch(
+      identifierMatches ? 'match' : 'mismatch',
+      eventIdentity.mode,
+      clientVersion,
+    );
+    if (!identifierMatches) {
+      const authorizedHandshake = findClientToRefreshCreds(
+        getSocketConnections().get(connectionIdentifier) ?? [],
+        clientData.metadata.clientId,
+        clientData.metadata.role,
+      );
+      const configuredLevel = getConfig().BROKER_IDENTIFY_MISMATCH_LOG_LEVEL;
+      const level = (identifyMismatchLogLevels as readonly string[]).includes(
+        configuredLevel,
+      )
+        ? (configuredLevel as (typeof identifyMismatchLogLevels)[number])
+        : 'info';
+      logger[level](
+        {
+          maskedToken,
+          hashedToken,
+          brokerClientId: clientData.metadata.clientId,
+          brokerAppClientId: authorizedHandshake?.brokerAppClientId,
+          deploymentId: clientData.metadata.deploymentId,
+        },
+        'Identify connection identifier did not match the authenticated connection.',
+      );
+      if (identifyTokenCheck === 'enforce') {
+        socket.send('notification', {
+          level: 'error',
+          message:
+            'Broker connection identifier does not match the authenticated connection.',
+        });
+        socket.end();
+        return undefined;
+      }
+    }
+  }
+
   const currentClient = {
     socket,
     socketType: 'server',
