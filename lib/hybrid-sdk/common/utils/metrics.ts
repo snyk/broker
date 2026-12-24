@@ -52,6 +52,12 @@ const dispatcherWriteTotal = new Counter({
   labelNames: ['target', 'result'],
 });
 
+const identifyTokenMatchTotal = new Counter({
+  name: 'broker_identify_token_match_total',
+  help: 'Identify requests by whether the client token matched the connection identifier, broker mode and client version.',
+  labelNames: ['result', 'mode', 'clientVersion'],
+});
+
 function incrementSocketConnectionGauge() {
   socketConnectionGauge.inc(1);
 }
@@ -90,6 +96,10 @@ function incrementDispatcherWrite(target, result) {
   dispatcherWriteTotal.inc({ target, result }, 1);
 }
 
+function incrementIdentifyTokenMatch(result, mode, clientVersion) {
+  identifyTokenMatchTotal.inc({ result, mode, clientVersion }, 1);
+}
+
 export {
   incrementSocketConnectionGauge,
   decrementSocketConnectionGauge,
@@ -99,4 +109,5 @@ export {
   incrementWebSocketRequestsTotal,
   incrementSocketCloseReasonCount,
   incrementDispatcherWrite,
+  incrementIdentifyTokenMatch,
 };
