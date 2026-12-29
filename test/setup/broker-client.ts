@@ -2,7 +2,8 @@ import { app } from '../../lib';
 import { createTestLogger } from '../helpers/logger';
 import { choosePort } from './detect-port';
 import { DEFAULT_BROKER_CLIENT_PORT } from './constants';
-// import { setTimeout } from 'timers/promises';
+import * as clientIdentifyHandler from '../../lib/hybrid-sdk/client/socketHandlers/identifyHandler';
+import { WebSocketConnection } from '../../lib/hybrid-sdk/client/types/client';
 
 const LOG = createTestLogger();
 
@@ -30,7 +31,100 @@ export type BrokerClient = {
   client: any;
 };
 
+type IdentificationSocket = WebSocketConnection & {
+  removeListener: (event: string, listener: (...args: any[]) => void) => void;
+};
+
+type IdentificationWaiter = {
+  resolve: (metadata: unknown) => void;
+  reject: (error: Error) => void;
+};
+
+type IdentificationState = {
+  identified: boolean;
+  ended: boolean;
+  metadata?: unknown;
+  waiters: Set<IdentificationWaiter>;
+  dispose: () => void;
+};
+
+const IDENTIFICATION_ENDED_MESSAGE =
+  'Broker Client connection ended before identification.';
+const identificationStates = new WeakMap<
+  IdentificationSocket,
+  IdentificationState
+>();
+let brokerClientCreationInProgress = false;
+
+export const observeBrokerServerIdentification = (
+  socket: IdentificationSocket,
+  initialMetadata?: unknown,
+): void => {
+  let state = identificationStates.get(socket);
+  if (state?.ended) return;
+  if (!state) {
+    state = {
+      identified: false,
+      ended: false,
+      waiters: new Set(),
+      dispose: () => {},
+    };
+    identificationStates.set(socket, state);
+
+    const invalidate = () => {
+      state!.identified = false;
+      state!.metadata = undefined;
+    };
+    const onIdentify = (metadata: unknown) => {
+      if (socket.readyState !== 3) return;
+      state!.identified = true;
+      state!.metadata = metadata;
+      for (const waiter of state!.waiters) waiter.resolve(metadata);
+      state!.waiters.clear();
+    };
+    const dispose = () => {
+      if (state!.ended) return;
+      state!.ended = true;
+      invalidate();
+      socket.removeListener('open', invalidate);
+      socket.removeListener('close', invalidate);
+      socket.removeListener('identify', onIdentify);
+      socket.removeListener('end', dispose);
+      for (const waiter of state!.waiters) {
+        waiter.reject(new Error(IDENTIFICATION_ENDED_MESSAGE));
+      }
+      state!.waiters.clear();
+    };
+    state.dispose = dispose;
+    socket.on('open', invalidate);
+    socket.on('close', invalidate);
+    socket.on('identify', onIdentify);
+    socket.on('end', dispose);
+  }
+
+  if (initialMetadata !== undefined && socket.readyState === 3) {
+    state.identified = true;
+    state.metadata = initialMetadata;
+    for (const waiter of state.waiters) waiter.resolve(initialMetadata);
+    state.waiters.clear();
+  }
+};
+
 export const createBrokerClient = async (
+  params: CreateBrokerClientOptions,
+): Promise<BrokerClient> => {
+  if (brokerClientCreationInProgress) {
+    throw new Error('Broker Client creation is already in progress.');
+  }
+  brokerClientCreationInProgress = true;
+  try {
+    return await createBrokerClientInternal(params);
+  } finally {
+    brokerClientCreationInProgress = false;
+  }
+};
+
+const createBrokerClientInternal = async (
   params: CreateBrokerClientOptions,
 ): Promise<BrokerClient> => {
   const port = params?.port
@@ -81,7 +175,31 @@ export const createBrokerClient = async (
     },
   };
 
-  const client = await app({ port: port, client: true, config: opts.config });
+  const observedSockets = new Set<IdentificationSocket>();
+  const identifyHandler = clientIdentifyHandler.identifyHandler;
+  const identifySpy = jest
+    .spyOn(clientIdentifyHandler, 'identifyHandler')
+    .mockImplementation((serverData, socket) => {
+      identifyHandler(serverData, socket);
+      const observedSocket = socket as IdentificationSocket;
+      observedSockets.add(observedSocket);
+      observeBrokerServerIdentification(observedSocket, serverData);
+    });
+
+  let client: any;
+  try {
+    client = await app({ port: port, client: true, config: opts.config });
+    for (const socket of client.websocketConnections) {
+      observeBrokerServerIdentification(socket as IdentificationSocket);
+    }
+  } catch (error) {
+    for (const socket of observedSockets) {
+      identificationStates.get(socket)?.dispose();
+    }
+    throw error;
+  } finally {
+    identifySpy.mockRestore();
+  }
 
   LOG.debug({ port }, `Broker Client is listening on port ${port}...`);
 
@@ -91,21 +209,25 @@ export const createBrokerClient = async (
   });
 };
 
-export const waitForBrokerServerConnection = async (
+export const waitForBrokerServerConnection = (
   brokerClient: BrokerClient,
 ): Promise<unknown> => {
-  let serverMetadata: unknown;
+  const socket = brokerClient.client
+    .websocketConnections[0] as IdentificationSocket;
+  observeBrokerServerIdentification(socket);
+  const state = identificationStates.get(socket)!;
+  if (state.ended) {
+    return Promise.reject(new Error(IDENTIFICATION_ENDED_MESSAGE));
+  }
+  if (state.identified && socket.readyState === 3) {
+    return Promise.resolve(state.metadata);
+  }
 
-  await new Promise((resolve) => {
-    brokerClient.client.websocketConnections[0].on('identify', (serverData) => {
-      LOG.debug({ serverData }, 'on identify event for broker client');
-
-      serverMetadata = serverData;
-      resolve(serverData);
-    });
+  const identification = new Promise<unknown>((resolve, reject) => {
+    state.waiters.add({ resolve, reject });
   });
-
-  return Promise.resolve(serverMetadata);
+  void identification.catch(() => {});
+  return identification;
 };
 
 function sleep(ms: number): Promise<void> {
@@ -155,6 +277,9 @@ export const waitForBrokerServerConnections = async (
 export const closeBrokerClient = async (
   brokerClient: BrokerClient,
 ): Promise<void> => {
+  for (const socket of brokerClient.client.websocketConnections) {
+    identificationStates.get(socket as IdentificationSocket)?.dispose();
+  }
   await brokerClient.client?.close();
   await sleep(200);
 };
