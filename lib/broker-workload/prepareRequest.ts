@@ -85,6 +85,7 @@ export const prepareRequest = async (
     'x-forwarded-for',
     'x-forwarded-proto',
     'content-length',
+    'transfer-encoding',
     'content-encoding',
     'host',
     'x-forwarded-host',

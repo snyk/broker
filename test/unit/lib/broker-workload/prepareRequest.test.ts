@@ -257,6 +257,95 @@ describe('prepareRequest — request content-encoding', () => {
   });
 });
 
+describe('prepareRequest', () => {
+  describe('request framing', () => {
+    const result = { url: 'https://example.com/path' } as any;
+    const options = {
+      config: {
+        removeXForwardedHeaders: 'false',
+        universalBrokerEnabled: false,
+      },
+    } as any;
+
+    it('replaces mixed-case incoming framing headers with the body byte length', async () => {
+      const body = Buffer.from('alpha-β-omega');
+      const { req } = await prepareRequest(
+        { ...result },
+        {
+          method: 'POST',
+          url: '/path',
+          headers: {
+            'Transfer-Encoding': 'chunked',
+            'TRANSFER-ENCODING': 'chunked',
+            'content-length': '999',
+            'CONTENT-LENGTH': '999',
+          },
+          body,
+        },
+        {},
+        options,
+        'tok',
+        'client',
+      );
+
+      expect(req.headers).toEqual(
+        expect.objectContaining({ 'Content-Length': body.length }),
+      );
+      expect(
+        Object.keys(req.headers).filter((header) =>
+          ['content-length', 'transfer-encoding'].includes(
+            header.toLowerCase(),
+          ),
+        ),
+      ).toEqual(['Content-Length']);
+    });
+
+    it('uses the transformed form body byte length', async () => {
+      const body = JSON.stringify({ message: 'β + space' });
+      const { req } = await prepareRequest(
+        { ...result },
+        {
+          method: 'POST',
+          url: '/path',
+          headers: {
+            'x-broker-content-type': 'application/x-www-form-urlencoded',
+            'content-type': 'application/json',
+            'transfer-encoding': 'chunked',
+          },
+          body,
+        },
+        {},
+        options,
+        'tok',
+        'client',
+      );
+
+      expect(req.body).toBe('message=%CE%B2+%2B+space');
+      expect(req.headers['Content-Length']).toBe(Buffer.byteLength(req.body));
+      expect(req.headers['transfer-encoding']).toBeUndefined();
+    });
+
+    it('keeps an explicit zero length for a request without a body', async () => {
+      const { req } = await prepareRequest(
+        { ...result },
+        {
+          method: 'GET',
+          url: '/path',
+          headers: { 'transfer-encoding': 'chunked' },
+        },
+        {},
+        options,
+        'tok',
+        'client',
+      );
+
+      expect(req.body).toBeUndefined();
+      expect(req.headers['Content-Length']).toBe(0);
+      expect(req.headers['transfer-encoding']).toBeUndefined();
+    });
+  });
+});
+
 describe('prepareRequest — GitHub create tree validation', () => {
   const baseResult = {
     url: 'https://api.github.com/repos/owner/repo/git/trees',
