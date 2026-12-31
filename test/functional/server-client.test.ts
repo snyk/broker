@@ -568,11 +568,12 @@ describe('proxy requests originating from behind the broker server', () => {
     });
   });
 
-  it('successfully stream data', async () => {
+  it('preserves exact binary bytes in a streamed download', async () => {
     const response = await axiosClient.get(
       `http://localhost:${bs.port}/broker/${brokerToken}/test-blob/1`,
       {
         headers: {},
+        responseType: 'arraybuffer',
       },
     );
     const buf = Buffer.alloc(500);
@@ -582,7 +583,7 @@ describe('proxy requests originating from behind the broker server', () => {
     expect(response.status).toEqual(299);
     expect(response.headers).toHaveProperty('test-orig-url');
     expect(response.headers['test-orig-url']).toEqual('/test-blob/1');
-    expect(response.data).toEqual(String(buf));
+    expect(Buffer.from(response.data)).toEqual(buf);
   });
 
   it('relays a downstream 500 with its status unchanged', async () => {

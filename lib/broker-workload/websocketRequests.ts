@@ -188,7 +188,17 @@ export class BrokerWorkload extends Workload<WorkloadType.remoteServer> {
           preparedRequest.req,
           contextId,
         );
-        payload.headers[contentLengthHeader] = computeContentLength(payload);
+        Object.keys(preparedRequest.req.headers).forEach((header) => {
+          if (
+            header.toLowerCase() === 'content-length' ||
+            header.toLowerCase() === 'transfer-encoding'
+          ) {
+            delete preparedRequest.req.headers[header];
+          }
+        });
+        preparedRequest.req.headers[contentLengthHeader] = computeContentLength(
+          preparedRequest.req,
+        );
       }
       if (this.options.config.brokerType !== 'client') {
         preparedRequest.req.headers['x-snyk-broker'] = `${maskToken(

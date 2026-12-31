@@ -10,6 +10,7 @@ import {
 } from '../../../../lib/hybrid-sdk/http/request';
 import { emitError } from '../../../../lib/hybrid-sdk/client/events';
 import { prepareRequest } from '../../../../lib/broker-workload/prepareRequest';
+import { runPreRequestPlugins } from '../../../../lib/hybrid-sdk/client/brokerClientPlugins/pluginManager';
 
 const mockSendResponse = jest.fn();
 const mockStreamDataResponse = jest.fn();
@@ -37,6 +38,12 @@ jest.mock('../../../../lib/broker-workload/prepareRequest', () => ({
   })),
 }));
 jest.mock(
+  '../../../../lib/hybrid-sdk/client/brokerClientPlugins/pluginManager',
+  () => ({
+    runPreRequestPlugins: jest.fn(),
+  }),
+);
+jest.mock(
   '../../../../lib/hybrid-sdk/interpolateRequestWithConfigData',
   () => ({ getInterpolatedRequest: jest.fn(() => ({})) }),
 );
@@ -57,6 +64,9 @@ const mockMakeStreamingRequest =
   >;
 const mockPrepareRequest = prepareRequest as jest.MockedFunction<
   typeof prepareRequest
+>;
+const mockRunPreRequestPlugins = runPreRequestPlugins as jest.MockedFunction<
+  typeof runPreRequestPlugins
 >;
 
 // snyk-request-id is pre-populated in fixtures to reflect production reality:
@@ -79,6 +89,62 @@ describe('BrokerWorkload', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockFilterRequest.mockReturnValue(null);
+  });
+
+  describe('Universal pre-request plugins', () => {
+    it('forwards a replacement body with one accurate framing header', async () => {
+      mockFilterRequest.mockReturnValue({ use: {}, valid: [] } as any);
+      mockPrepareRequest.mockResolvedValueOnce({
+        req: {
+          url: 'http://downstream.example/path',
+          method: 'POST',
+          headers: { 'Content-Length': 3 },
+          body: 'old',
+        },
+        error: null,
+      });
+      const body = Buffer.from('new-β');
+      mockRunPreRequestPlugins.mockResolvedValueOnce({
+        url: 'http://downstream.example/path',
+        method: 'POST',
+        headers: {
+          'cOnTeNt-LeNgTh': '3',
+          'TrAnSfEr-EnCoDiNg': 'chunked',
+        },
+        body,
+      });
+      mockMakeRequest.mockResolvedValueOnce({
+        headers: {},
+        statusCode: 200,
+        body: '',
+      });
+      const workload = new BrokerWorkload(
+        connectionIdentifier,
+        { config: { ...options.config, universalBrokerEnabled: true } },
+        websocketConnectionHandler,
+      );
+
+      await workload.handler({
+        payload: {
+          url: '/path',
+          method: 'POST',
+          headers: {
+            'snyk-request-id': 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+          },
+          body: 'old',
+          streamingID: '',
+        },
+        websocketHandler: jest.fn(),
+      });
+
+      expect(mockRunPreRequestPlugins).toHaveBeenCalledTimes(1);
+      expect(mockMakeRequest).toHaveBeenCalledWith(
+        expect.objectContaining({
+          body,
+          headers: { 'Content-Length': body.length },
+        }),
+      );
+    });
   });
 
   it('includes contextId in logContext when x-snyk-broker-context-id header is set', async () => {

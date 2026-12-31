@@ -109,6 +109,7 @@ RUN <<EOF
     rpm --erase --nodeps lz4-libs
     rpm --erase --nodeps ncurses-base
     rpm --erase --nodeps openldap
+    rpm --erase --nodeps cyrus-sasl-lib
     rpm --erase --nodeps platform-python
     rpm --erase --nodeps platform-python-setuptools
     rpm --erase --nodeps python3-chardet
